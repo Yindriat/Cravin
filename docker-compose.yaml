@@ -1,0 +1,157 @@
+services:
+  # Frontend - Nginx serving static files + reverse proxy
+  frontend:
+    build: ./frontend
+    container_name: frontend_web
+    ports:
+      - "3000:80"
+    depends_on:
+      api1: { condition: service_healthy }
+      api2: { condition: service_healthy }
+      api3: { condition: service_healthy }
+    networks:
+      - app-network
+    restart: unless-stopped
+
+  # API 1 - Restaurant Location Service
+  api1:
+    build: ./api1
+    container_name: api1_restaurant_service
+    ports:
+      - "8000:8000"
+    environment:
+      - DB1_HOST=postgres-db1
+      - DB1_PORT=5432
+      - DB1_NAME=restaurant_db
+      - DB1_USER=api1_user
+      - DB1_PASSWORD=secure_password_123
+    depends_on:
+      postgres-db1: { condition: service_healthy }
+    networks:
+      - app-network
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  # API 2 - User & Review Service
+  api2:
+    build: ./api2
+    container_name: api2_user_service
+    ports:
+      - "8001:8001"
+    environment:
+      - DB2_HOST=postgres-db2
+      - DB2_PORT=5432
+      - DB2_NAME=user_db
+      - DB2_USER=api2_user
+      - DB2_PASSWORD=secure_password
+    depends_on:
+      postgres-db2: { condition: service_healthy }
+    networks:
+      - app-network
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8001/health')"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  # API 3 - Auth Service (NEW PYTHON VERSION)
+  api3:
+    build: ./api3
+    container_name: api3_auth_service
+    ports:
+      - "8002:8002"
+    environment:
+      - DB3_HOST=postgres-db3
+      - DB3_PORT=5432
+      - DB3_NAME=auth_db
+      - DB3_USER=api3_user
+      - DB3_PASSWORD=secure_password_123
+      - SECRET_KEY=supersecretkey123
+    depends_on:
+      postgres-db3: { condition: service_healthy }
+    networks:
+      - app-network
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8002/health')"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  # Database 1 (Restaurants)
+  postgres-db1:
+    image: postgis/postgis:15-3.3
+    container_name: postgres-db1
+    environment:
+      - POSTGRES_DB=restaurant_db
+      - POSTGRES_USER=api1_user
+      - POSTGRES_PASSWORD=secure_password_123
+    ports:
+      - "5433:5432"
+    networks:
+      - app-network
+    volumes:
+      - api1-db-data:/var/lib/postgresql/data
+      - ./init.sql:/docker-entrypoint-initdb.d/init.sql
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U api1_user -d restaurant_db"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # Database 2 (Users & Reviews)
+  postgres-db2:
+    image: postgres:15
+    container_name: postgres-db2
+    environment:
+      - POSTGRES_DB=user_db
+      - POSTGRES_USER=api2_user
+      - POSTGRES_PASSWORD=secure_password
+    ports:
+      - "5434:5432"
+    networks:
+      - app-network
+    volumes:
+      - api2-db-data:/var/lib/postgresql/data
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U api2_user -d user_db"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # Database 3 (Auth - NEW)
+  postgres-db3:
+    image: postgres:15
+    container_name: postgres-db3
+    environment:
+      - POSTGRES_DB=auth_db
+      - POSTGRES_USER=api3_user
+      - POSTGRES_PASSWORD=secure_password_123
+    ports:
+      - "5435:5432"
+    networks:
+      - app-network
+    volumes:
+      - api3-db-data:/var/lib/postgresql/data
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U api3_user -d auth_db"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  api1-db-data:
+  api2-db-data:
+  api3-db-data:
+
+networks:
+  app-network:
+    driver: bridge
